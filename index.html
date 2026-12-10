@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日本語会話レベル診断（N5・N4）</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">日本語会話レベル診断 <span class="sub">N5・N4</span></div>
+  <div id="progress" class="progress hidden"><div id="progressFill"></div></div>
+  <button id="btnSettings" class="link">設定</button>
+</header>
+
+<main>
+  <!-- ===== 0. 設定（試験官用） ===== -->
+  <section id="scrSettings" class="card hidden">
+    <h2>設定（試験官用）</h2>
+    <label>GASのWebアプリURL<input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"></label>
+    <label>アクセスコード<input id="cfgCode" type="password" autocomplete="off"></label>
+    <p class="note">この端末のブラウザにだけ保存されます。</p>
+    <div class="row"><button id="btnCfgTest" class="ghost">接続テスト</button><button id="btnCfgSave">保存</button></div>
+    <p id="cfgMsg" class="note"></p>
+  </section>
+
+  <!-- ===== 1. 受付（試験官が入力） ===== -->
+  <section id="scrStart" class="card">
+    <h2>受付</h2>
+    <label>氏名 <span class="req">必須</span><input id="fName" autocomplete="off"></label>
+    <div class="grid2">
+      <label>受験者ID（任意）<input id="fId" autocomplete="off" placeholder="社員番号など"></label>
+      <label>所属・企業（任意）<input id="fOrg" autocomplete="off"></label>
+    </div>
+    <div class="grid2">
+      <label>自己申告レベル
+        <select id="fSelf"><option value="不明">わからない</option><option value="N5">N5</option><option value="N4">N4</option><option value="N3以上">N3以上</option></select>
+      </label>
+      <label>場面
+        <select id="fScene"><option value="就労">就労場面</option><option value="一般">一般場面</option></select>
+      </label>
+    </div>
+    <details class="adv"><summary>音読課題のパターンを指定する（通常はランダム）</summary>
+      <div class="grid2">
+        <label>N5 音読<select id="fP5"></select></label>
+        <label>N4 音読<select id="fP4"></select></label>
+      </div>
+    </details>
+    <label class="check"><input type="checkbox" id="fConsent"> 受験者に、音声を録音しAIで採点すること・結果を記録することを説明し、同意を得た</label>
+    <p class="note">自己申告レベルにかかわらず、全員が同じ流れで受験します（N5の基本課題 → 発表 → N4のチャレンジ課題）。自己申告は判定結果との比較用に記録します。</p>
+    <button id="btnStart" class="big">マイクを確認して はじめる</button>
+    <p id="startMsg" class="err"></p>
+  </section>
+
+  <!-- ===== 2. マイク確認 ===== -->
+  <section id="scrMic" class="card hidden">
+    <h2>マイクの かくにん <span class="ml">Mic check / Cek mikrofon</span></h2>
+    <p>「こんにちは」と いって ください。<br><span class="ml">Say "konnichiwa". / Ucapkan "konnichiwa".</span></p>
+    <div class="meter"><div id="micLevel"></div></div>
+    <div class="row"><button id="btnMicRec" class="ghost">3びょう ろくおん</button><button id="btnMicOk" disabled>きこえた → つぎへ</button></div>
+    <p id="micMsg" class="note"></p>
+  </section>
+
+  <!-- ===== 3. ステップの切り替え ===== -->
+  <section id="scrStage" class="card hidden">
+    <h2 id="stageTitle"></h2>
+    <p id="stageBody"></p>
+    <div class="row"><button id="btnStageGo" class="big">はじめる</button></div>
+    <div class="row"><button id="btnStageEnd" class="ghost hidden">ここで おわる（のこりを ぜんぶ スキップ）</button></div>
+  </section>
+
+  <!-- ===== 4. 課題 ===== -->
+  <section id="scrTask" class="card hidden">
+    <div class="taskHead"><span id="tStep" class="pill"></span><span id="tTitle" class="ttl"></span></div>
+    <p id="tGuide" class="guide"></p>
+    <div id="tShown" class="shown hidden"></div>
+    <div id="tHeardText" class="heardText hidden"></div>
+    <div id="tPrep" class="prep hidden"><div>じゅんび <b id="tPrepSec"></b> びょう</div><button id="btnPrepSkip" class="ghost small">じゅんび できた</button></div>
+    <div class="row">
+      <button id="btnPlay" class="ghost">▶ <span data-i="listen"></span></button>
+      <button id="btnShowText" class="ghost small hidden" data-i="showTxt"></button>
+    </div>
+    <div class="recBox">
+      <div class="timer"><div id="recFill"></div></div>
+      <div class="row center"><span id="recState" class="recState"></span></div>
+      <div class="row center">
+        <button id="btnRec" class="rec">● <span data-i="rec"></span></button>
+        <button id="btnStop" class="stop hidden">■ <span data-i="stop"></span></button>
+      </div>
+      <div class="row center">
+        <button id="btnRedo" class="ghost small hidden" data-i="redo"></button>
+        <button id="btnNext" class="big hidden" data-i="next"></button>
+      </div>
+      <div class="row center"><button id="btnSkip" class="ghost small hidden" data-i="skip"></button></div>
+    </div>
+  </section>
+
+  <!-- ===== 5. 送信・採点中 ===== -->
+  <section id="scrSend" class="card hidden">
+    <h2>おつかれさまでした！</h2>
+    <p>Thank you! / Terima kasih!</p>
+    <div class="spinner"></div>
+    <p id="sendMsg" class="note">録音を送信しています…</p>
+    <p id="sendErr" class="err"></p>
+    <button id="btnRetry" class="hidden">もう一度送る</button>
+  </section>
+
+  <!-- ===== 6. 結果（試験官用） ===== -->
+  <section id="scrResult" class="card hidden">
+    <h2>診断結果</h2>
+    <div id="resLevel" class="levelBadge"></div>
+    <p id="resSelf" class="note"></p>
+    <div id="resTables" class="resTables"></div>
+    <div id="resComments" class="comments"></div>
+    <p id="resAudio" class="err"></p>
+    <p class="note">結果はスプレッドシートに保存しました。AI採点は目安です。最終判定は試験官が確認してください。</p>
+    <button id="btnNextPerson" class="big">次の人へ</button>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script src="passages.js"></script>
+<script src="tasks.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
