@@ -110,7 +110,7 @@
     const msg = () => { $('ttsMsg').textContent = `しつもんの おとを じゅんび ちゅう… ${done} / ${items.length}`; };
     msg();
     const worker = async () => { while (i < items.length) { const [t, r] = items[i++]; await loadPrompt(t, r); done++; msg(); } };
-    await Promise.all([worker(), worker(), worker()]);
+    await Promise.all([worker(), worker()]);           // 同時に頼みすぎると混雑エラー(429/503)になりやすい
     $('ttsMsg').textContent = ttsError ? `※質問音声の作成に失敗したものがあります（${ttsError}）。その課題はブラウザの読み上げを使います。` : '';
   }
 
@@ -481,12 +481,22 @@
       inTest = false;
       renderResult(res.result);
     } catch (e) {
+      // Gemini の混雑は一時的なので、自動で最大3回やり直す（録音はDriveにあるので送り直し不要）
+      if (/混雑|時間切れ/.test(e.message) && (S.autoRetry = (S.autoRetry || 0) + 1) <= 3) {
+        let left = 60 * S.autoRetry;
+        $('sendErr').textContent = '';
+        const tick = () => { $('sendMsg').textContent = `AIが混雑しています。${left}秒後に自動でやり直します（${S.autoRetry}/3回目）…`; };
+        tick();
+        const iv = setInterval(() => { left--; tick(); if (left <= 0) { clearInterval(iv); finish(); } }, 1000);
+        return;
+      }
       $('sendMsg').textContent = '';
-      $('sendErr').textContent = '採点でエラーが発生しました：' + e.message + '\n録音はDriveに保存済みです。「もう一度送る」で再採点できます。';
+      $('sendErr').textContent = '採点でエラーが発生しました：' + e.message + '\n録音はDriveに保存済みです。時間をおいて「もう一度送る」を押すと再採点できます。';
       $('btnRetry').classList.remove('hidden');
     }
   }
   $('btnRetry').addEventListener('click', () => {
+    S.autoRetry = 0;
     Object.entries(S.results).forEach(([id, r]) => { if (r.status === 'error') r.promise = uploadTake(id, r); });
     finish();
   });
