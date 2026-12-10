@@ -1,4 +1,5 @@
 /* 日本語会話レベル診断 フロントエンド
+ * 受験の始め方：①個人別の受験コード（URL ?c=コード）で受験者がひとりで受ける ②試験官が管理者コードで受付して受ける
  * 流れ：受付 → 音とマイクの確認 → ステップ1(N5) → ステップ2(発表) → ステップ3(N4・スキップ可) → 送信・AI採点 → 結果
  *
  * 音声まわりの方針
@@ -14,7 +15,7 @@
   const CFG = window.APP_CONFIG || {};
   const TASKS = window.TASKS;
   const MAX_REPLAY = CFG.MAX_REPLAY ?? 2;
-  const SCREENS = ['scrSettings', 'scrStart', 'scrMic', 'scrStage', 'scrTask', 'scrSend', 'scrResult'];
+  const SCREENS = ['scrSettings', 'scrCode', 'scrWelcome', 'scrStart', 'scrMic', 'scrStage', 'scrTask', 'scrSend', 'scrResult', 'scrDone'];
   const STAGE_INFO = {
     1: { title: 'ステップ1　きほん', body: 'これから にほんごで しつもんを します。きいて、こたえて ください。\nI will ask questions in Japanese. / Saya akan bertanya dalam bahasa Jepang.' },
     2: { title: 'ステップ2　はっぴょう', body: 'テーマを みて、1ぷん じゅんびを して から はなします。\nPrepare for 1 minute, then speak. / Siapkan 1 menit, lalu bicara.' },
@@ -31,6 +32,10 @@
   if (qs.get('api')) store.set('url', qs.get('api'));
   const apiUrl = () => store.get('url') || CFG.API_URL || '';
   const accessCode = () => store.get('code');
+  let MODE = 'admin';        // 'admin'＝試験官が受付／'examinee'＝個人別コードで受験者がひとりで受ける
+  let examCode = '';
+  let profile = null;        // 名簿の情報（個人別コードのとき）
+  const cred = () => (MODE === 'examinee' ? examCode : accessCode());
 
   // ---------- 状態 ----------
   let S = null;            // 受験セッション
@@ -50,13 +55,13 @@
   // ---------- 通信 ----------
   async function api(payload, timeoutMs = 120000) {
     const url = apiUrl();
-    if (!url) throw new Error('GASのURLが設定されていません（右上の「設定」）');
+    if (!url) throw new Error(MODE === 'examinee' ? 'テストの準備ができていません。担当者に連絡してください。/ The test is not set up yet.' : 'GASのURLが設定されていません（右上の「設定」）');
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     let text;
     try {
       // Content-Type を付けない＝text/plain の単純リクエスト（GASでCORSプリフライトを避ける）
-      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ ...payload, code: accessCode() }), signal: ctrl.signal, redirect: 'follow' });
+      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ ...payload, code: cred() }), signal: ctrl.signal, redirect: 'follow' });
       text = await res.text();
     } catch (e) {
       if (e.name === 'AbortError') throw new Error('時間切れ（GASの応答がありません）');
@@ -240,30 +245,73 @@
     return fixed ? list.find((p) => p.no === Number(fixed)) : list[Math.floor(Math.random() * list.length)];
   };
 
-  $('btnStart').addEventListener('click', async () => {
+  function newSession(meta) {
+    const now = new Date(), pad = (n) => String(n).padStart(2, '0');
+    return {
+      session: `JP${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${Math.random().toString(36).slice(2, 6)}`,
+      meta: { ...meta, userAgent: navigator.userAgent, promptAudio: {} },
+      idx: 0, results: {}, endedEarly: false
+    };
+  }
+  // 受付が済んだら共通：マイク許可 → 音とマイクの確認
+  async function beginTest(meta, msg) {
+    if (!window.isSecureContext || !navigator.mediaDevices) { msg.textContent = 'https のページで開いてください（マイクが使えません）。'; return; }
+    try { await openMic(); closeMic(); }            // 許可だけ先に取り、すぐ閉じる
+    catch (e) { msg.textContent = 'マイクを つかえません。ブラウザの マイクの きょかを かくにん して ください。/ Please allow the microphone.\n' + e.message; return; }
+    S = newSession(meta);
+    pickVoice();
+    inTest = true;
+    $('btnSettings').classList.add('hidden');
+    show('scrMic');
+    preloadPrompts();                                  // 音とマイクの確認中に質問音声を準備
+  }
+
+  // ① 試験官が受付する
+  $('btnStart').addEventListener('click', () => {
     unlockPlayer();                                   // クリックの中で実行する必要がある
     const msg = $('startMsg'); msg.textContent = '';
     const name = $('fName').value.trim();
     if (!name) { msg.textContent = '氏名を入力してください。'; return; }
     if (!$('fConsent').checked) { msg.textContent = '録音・AI採点の同意を確認してください。'; return; }
     if (!apiUrl() || !accessCode()) { msg.textContent = '右上の「設定」でGASのURLとアクセスコードを入力してください。'; return; }
-    if (!window.isSecureContext || !navigator.mediaDevices) { msg.textContent = 'https のページで開いてください（マイクが使えません）。'; return; }
-    const scene = $('fScene').value, now = new Date(), pad = (n) => String(n).padStart(2, '0');
-    S = {
-      session: `JP${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${Math.random().toString(36).slice(2, 6)}`,
-      meta: {
-        name, examineeId: $('fId').value.trim(), org: $('fOrg').value.trim(), selfLevel: $('fSelf').value, scene,
-        n5Passage: pickPassage('N5', scene, $('fP5').value), n4Passage: pickPassage('N4', scene, $('fP4').value),
-        userAgent: navigator.userAgent, promptAudio: {}
-      },
-      idx: 0, results: {}, endedEarly: false
-    };
-    try { await openMic(); closeMic(); }            // 許可だけ先に取り、すぐ閉じる
-    catch (e) { msg.textContent = 'マイクを使えません。ブラウザのマイク許可を確認してください。\n' + e.message; return; }
-    pickVoice();
-    inTest = true;
-    show('scrMic');
-    preloadPrompts();                                  // 音とマイクの確認中に質問音声を準備
+    const scene = $('fScene').value;
+    beginTest({
+      name, examineeId: $('fId').value.trim(), org: $('fOrg').value.trim(), period: $('fPeriod').value.trim(),
+      selfLevel: $('fSelf').value, scene,
+      n5Passage: pickPassage('N5', scene, $('fP5').value), n4Passage: pickPassage('N4', scene, $('fP4').value)
+    }, msg);
+  });
+
+  // ② 受験者が個人別コードで受ける
+  async function loginWithCode(code) {
+    $('codeMsg').textContent = 'かくにん ちゅう… / Checking…';
+    MODE = 'examinee'; examCode = code.trim();
+    try {
+      const r = await api({ action: 'login' }, 30000);
+      if (r.role === 'admin') {                       // 管理者コードが入力されたときは試験官モードへ
+        MODE = 'admin'; store.set('code', examCode); examCode = ''; $('codeMsg').textContent = '';
+        $('btnSettings').classList.remove('hidden'); show('scrStart'); return;
+      }
+      profile = r.profile;
+      $('codeMsg').textContent = '';
+      $('wName').textContent = `${profile.name} さん、こんにちは。`;
+      $('btnSettings').classList.add('hidden');
+      show('scrWelcome');
+    } catch (e) {
+      MODE = 'admin'; examCode = '';
+      $('codeMsg').textContent = e.message;
+      show('scrCode');
+    }
+  }
+  $('btnCode').addEventListener('click', () => { const c = $('fCode').value.trim(); if (c) loginWithCode(c); });
+  $('fCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnCode').click(); });
+  $('lnkAdmin').addEventListener('click', (e) => { e.preventDefault(); $('btnSettings').classList.remove('hidden'); $('btnSettings').click(); });
+  $('btnWelcome').addEventListener('click', () => {
+    unlockPlayer();
+    const msg = $('welcomeMsg'); msg.textContent = '';
+    if (!$('wConsent').checked) { msg.textContent = 'チェックを いれて ください。/ Please check the box. / Silakan centang kotak.'; return; }
+    const scene = profile.scene;
+    beginTest({ ...profile, n5Passage: pickPassage('N5', scene), n4Passage: pickPassage('N4', scene) }, msg);
   });
 
   // ---------- 音とマイクの確認 ----------
@@ -478,7 +526,6 @@
           };
         })
       }, 360000);
-      inTest = false;
       renderResult(res.result);
     } catch (e) {
       // Gemini の混雑は一時的なので、自動で最大3回やり直す（録音はDriveにあるので送り直し不要）
@@ -503,16 +550,42 @@
 
   // ---------- 結果 ----------
   function renderResult(R) {
+    inTest = false;
+    if (R.showResult === 'none') { show('scrDone'); return; }   // 受験者には結果を見せない設定
+    const full = R.showResult === 'full';
     $('resLevel').className = 'levelBadge ' + (R.level === 'N4' ? 'n4' : R.level === 'N5' ? 'n5' : 'pre');
     $('resLevel').textContent = R.levelLabel;
-    $('resSelf').textContent = `自己申告：${R.selfLevel}　／　判定：${R.levelLabel}`;
+    $('resScore').innerHTML = scoreCard(R);
+    $('resSelf').textContent = full ? `自己申告：${R.selfLevel}　／　判定：${R.levelLabel}` : '';
     const table = (name, x) => `<table><caption>${name}　<span class="${x.pass ? 'pass' : 'fail'}">${x.pass ? '合格' : '不合格'}</span></caption>
       ${x.domains.map((d) => `<tr><td>${esc(d.name)}</td><td class="n">${d.score} / ${d.max}</td></tr>`).join('')}
       <tr class="total"><td>合計（合格70）</td><td class="n">${x.total} / 100</td></tr></table>`;
-    $('resTables').innerHTML = table('A1（N5）評価', R.n5) + table('A2（N4）評価', R.n4);
-    $('resComments').innerHTML = `<h3>よくできた点</h3><p>${esc(R.strengths)}</p><h3>課題</h3><p>${esc(R.weaknesses)}</p><h3>指導のポイント</h3><p>${esc(R.advice)}</p>`;
-    $('resAudio').textContent = R.audio_quality_issue ? '音声の問題：' + R.audio_quality_issue : '';
+    $('resTables').innerHTML = full ? table('A1（N5）評価', R.n5) + table('A2（N4）評価', R.n4) : '';
+    $('resComments').innerHTML = full ? `<h3>よくできた点</h3><p>${esc(R.strengths)}</p><h3>課題</h3><p>${esc(R.weaknesses)}</p><h3>指導のポイント</h3><p>${esc(R.advice)}</p>` : '';
+    $('resAudio').textContent = full && R.audio_quality_issue ? '音声の問題：' + R.audio_quality_issue : '';
+    $('resNote').textContent = full ? '結果はスプレッドシートに保存しました。AI採点は目安です。最終判定は試験官が確認してください。'
+      : 'この けっかは めやすです。/ This result is a guide. / Hasil ini hanya perkiraan.';
+    $('btnNextPerson').classList.toggle('hidden', !full);
     show('scrResult');
+  }
+
+  /** 会話力スコア（200点満点）、前回との差、領域別の棒（黒い線＝前回） */
+  function scoreCard(R) {
+    const sc = R.score, prev = R.prev;
+    let delta = '';
+    if (prev) {
+      const d = sc.total - prev.score;
+      delta = `<span class="delta ${d > 0 ? 'up' : d < 0 ? 'down' : 'same'}">前回 ${prev.score} → ${d > 0 ? '+' : ''}${d}</span>`;
+    }
+    const rows = sc.domains.map((d, i) => {
+      const pv = prev && prev.domains ? prev.domains[i] : null;
+      return `<div class="dRow"><span>${esc(d.name)}</span>
+        <span class="dBar"><i style="width:${d.score / d.max * 100}%"></i>${pv != null ? `<b style="left:${pv / d.max * 100}%"></b>` : ''}</span>
+        <span class="dNum">${d.score} / ${d.max}${pv != null ? `（${d.score - pv >= 0 ? '+' : ''}${d.score - pv}）` : ''}</span></div>`;
+    }).join('');
+    return `<div class="scoreTop"><span>会話力スコア</span><span class="scoreNum">${sc.total}</span><span class="scoreMax">/ ${sc.max}</span>${delta}</div>
+      <div class="nextGoal">${esc(R.nextText)}</div>${rows}
+      <div class="legend">N5評価とN4評価の合計です。${prev ? `黒い線は前回（${esc(prev.date)}${prev.period ? '・' + esc(prev.period) : ''}）。` : ''}</div>`;
   }
   $('btnNextPerson').addEventListener('click', () => location.reload());
 
@@ -520,7 +593,7 @@
   $('btnSettings').addEventListener('click', () => {
     if (inTest && !confirm('試験中です。設定を開きますか？')) return;
     $('cfgUrl').value = apiUrl(); $('cfgCode').value = accessCode(); $('cfgMsg').textContent = ''; $('cfgChecks').innerHTML = '';
-    show($('scrSettings').classList.contains('hidden') ? 'scrSettings' : 'scrStart');
+    show($('scrSettings').classList.contains('hidden') ? 'scrSettings' : (accessCode() ? 'scrStart' : 'scrCode'));
   });
   $('btnCfgSave').addEventListener('click', () => { store.set('url', $('cfgUrl').value.trim()); store.set('code', $('cfgCode').value.trim()); show('scrStart'); });
   $('btnCfgTest').addEventListener('click', async () => {
@@ -539,5 +612,9 @@
 
   window.addEventListener('beforeunload', (e) => { if (inTest) { e.preventDefault(); e.returnValue = ''; } });
   i18nFill(document);
-  if (!apiUrl() || !accessCode()) $('btnSettings').click();
+  // 起動時の画面：URLに ?c=コード があれば受験者として開始。試験官の設定がある端末は受付画面。それ以外はコード入力
+  const urlCode = qs.get('c');
+  if (urlCode) { $('fCode').value = urlCode; show('scrCode'); loginWithCode(urlCode); }
+  else if (accessCode() && apiUrl()) show('scrStart');
+  else { $('btnSettings').classList.add('hidden'); show('scrCode'); }
 })();

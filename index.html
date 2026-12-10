@@ -25,6 +25,29 @@
     <ul id="cfgChecks" class="checks"></ul>
   </section>
 
+  <!-- ===== 1a. 受験コード入力（受験者がひとりで受けるとき） ===== -->
+  <section id="scrCode" class="card hidden">
+    <h2>にほんごの はなす テスト <span class="ml">Japanese speaking test / Tes berbicara bahasa Jepang</span></h2>
+    <label>じゅけん コード <span class="ml">Test code / Kode ujian</span><input id="fCode" autocomplete="off" autocapitalize="characters" maxlength="12" placeholder="ABCD2345" class="codeInput"></label>
+    <button id="btnCode" class="big">つぎへ <span class="ml">Next / Berikutnya</span></button>
+    <p id="codeMsg" class="err"></p>
+    <p class="note right"><a href="#" id="lnkAdmin">試験官の方はこちら</a></p>
+  </section>
+
+  <!-- ===== 1b. 受験者あいさつ・同意 ===== -->
+  <section id="scrWelcome" class="card hidden">
+    <h2 id="wName"></h2>
+    <ul class="howto">
+      <li>じかんは 15ふん ぐらい です。<span class="ml">About 15 minutes. / Sekitar 15 menit.</span></li>
+      <li>しずかな ばしょで うけて ください。イヤホンが あると いいです。<span class="ml">Use a quiet place. Earphones are recommended. / Di tempat yang tenang. Sebaiknya pakai earphone.</span></li>
+      <li>じしょや ほかの ひとの てつだいは つかわないで ください。<span class="ml">Do not use dictionaries or help from others. / Jangan memakai kamus atau bantuan orang lain.</span></li>
+      <li>とちゅうで ページを とじないで ください。<span class="ml">Do not close this page. / Jangan menutup halaman ini.</span></li>
+    </ul>
+    <label class="check"><input type="checkbox" id="wConsent"><span>こえを ろくおんして、AIで さいてんします。けっかは かいしゃに きろく されます。わかりました。<span class="ml">Your voice will be recorded and scored by AI. The result will be kept by your company. I agree. / Suara Anda akan direkam dan dinilai oleh AI. Hasilnya disimpan oleh perusahaan. Saya setuju.</span></span></label>
+    <button id="btnWelcome" class="big">はじめる <span class="ml">Start / Mulai</span></button>
+    <p id="welcomeMsg" class="err"></p>
+  </section>
+
   <!-- ===== 1. 受付（試験官が入力） ===== -->
   <section id="scrStart" class="card">
     <h2>受付</h2>
@@ -33,6 +56,7 @@
       <label>受験者ID（任意）<input id="fId" autocomplete="off" placeholder="社員番号など"></label>
       <label>所属・企業（任意）<input id="fOrg" autocomplete="off"></label>
     </div>
+    <label>評価時期（任意）<input id="fPeriod" autocomplete="off" placeholder="例：入国時、3か月後、1年後"></label>
     <div class="grid2">
       <label>自己申告レベル
         <select id="fSelf"><option value="不明">わからない</option><option value="N5">N5</option><option value="N4">N4</option><option value="N3以上">N3以上</option></select>
@@ -48,6 +72,7 @@
       </div>
     </details>
     <label class="check"><input type="checkbox" id="fConsent"> 受験者に、音声を録音しAIで採点すること・結果を記録することを説明し、同意を得た</label>
+    <p class="note">前回の結果と比べるには、受験者IDを毎回同じにしてください（IDが空の場合は氏名＋所属で照合します）。</p>
     <p class="note">自己申告レベルにかかわらず、全員が同じ流れで受験します（N5の基本課題 → 発表 → N4のチャレンジ課題）。自己申告は判定結果との比較用に記録します。</p>
     <button id="btnStart" class="big">マイクを確認して はじめる</button>
     <p id="startMsg" class="err"></p>
@@ -114,12 +139,20 @@
   <section id="scrResult" class="card hidden">
     <h2>診断結果</h2>
     <div id="resLevel" class="levelBadge"></div>
+    <div id="resScore" class="scoreCard"></div>
     <p id="resSelf" class="note"></p>
     <div id="resTables" class="resTables"></div>
     <div id="resComments" class="comments"></div>
     <p id="resAudio" class="err"></p>
-    <p class="note">結果はスプレッドシートに保存しました。AI採点は目安です。最終判定は試験官が確認してください。</p>
+    <p id="resNote" class="note">結果はスプレッドシートに保存しました。AI採点は目安です。最終判定は試験官が確認してください。</p>
     <button id="btnNextPerson" class="big">次の人へ</button>
+  </section>
+
+  <!-- ===== 6b. 受験者向けの終了画面（結果を見せない設定のとき） ===== -->
+  <section id="scrDone" class="card hidden">
+    <h2>おつかれさまでした！</h2>
+    <p>テストは おわりました。けっかは かいしゃの たんとうしゃから つたえます。<span class="ml">The test is finished. Your company will tell you the result. / Tes selesai. Perusahaan akan memberi tahu hasilnya.</span></p>
+    <p>この ページを とじて ください。<span class="ml">You may close this page. / Silakan tutup halaman ini.</span></p>
   </section>
 </main>
 
